@@ -59,6 +59,7 @@ namespace BetterJoyForCemu {
 
         public _3rdPartyControllers() {
             InitializeComponent();
+            this.Icon = Properties.Resources.betterjoyforcemu_icon;
             list_allControllers.HorizontalScrollbar = true; list_customControllers.HorizontalScrollbar = true;
 
             chooseType.Items.AddRange(new String[] { "Pro Controller", "Left Joycon", "Right Joycon" });

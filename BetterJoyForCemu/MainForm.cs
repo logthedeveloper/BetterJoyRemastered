@@ -41,6 +41,10 @@ namespace BetterJoyForCemu {
 
             InitializeComponent();
 
+            // one icon file (Icons\betterjoyforcemu_icon.ico) drives the window and the tray icon
+            this.Icon = Properties.Resources.betterjoyforcemu_icon;
+            notifyIcon.Icon = Properties.Resources.betterjoyforcemu_icon;
+
             if (!allowCalibration)
                 AutoCalibrate.Hide();
 

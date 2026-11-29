@@ -1554,6 +1554,12 @@ namespace BetterJoyForCemu {
                 }
             }
 
+            // User-defined remapping (Map_* keys in the .config file). Pro Controller / paired Joy-Cons only.
+            if (!is64 && !isSnes && (isPro || other != null)) {
+                ButtonRemap.Load(input.form != null ? new Action<string>(input.form.AppendTextBox) : null);
+                ButtonRemap.Apply(ref output, buttons, isPro || isLeft);
+            }
+
             return output;
         }
 
@@ -1733,6 +1739,148 @@ namespace BetterJoyForCemu {
             }
 
             return output;
+        }
+    }
+
+    // Lets you choose which Switch button feeds each Xbox 360 button that games see.
+    // Settings come from the Map_* keys in App.config (BetterJoyForCemu.exe.config next to the exe).
+    // Applies to the Pro Controller and to paired Joy-Cons. Single Joy-Cons, SNES and N64 are unchanged.
+    public static class ButtonRemap {
+        // Buttons as they are labelled on the Switch controller.
+        public enum Src { A, B, X, Y, Up, Down, Left, Right, Minus, Plus, Home, Capture, L, R, ZL, ZR, LStick, RStick }
+
+        // Xbox 360 outputs that can be reassigned.
+        public enum Dst { A, B, X, Y, Back, Start, Guide, LB, RB, LT, RT, LeftStick, RightStick, DpadUp, DpadDown, DpadLeft, DpadRight }
+
+        private const int KeepDefault = -1; // leave this output the way BetterJoy normally does it
+        private const int Disabled = -2;    // this output never fires
+
+        // null until loaded; replaced in one step so other threads never see a half-filled table
+        private static volatile int[] map;
+        private static readonly object loadLock = new object();
+
+        public static void Load(Action<string> log) {
+            lock (loadLock) {
+                if (map != null)
+                    return;
+
+                int[] m = new int[Enum.GetValues(typeof(Dst)).Length];
+                for (int i = 0; i < m.Length; i++)
+                    m[i] = KeepDefault;
+
+                try {
+                    Dictionary<string, int> names = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    foreach (Src s in Enum.GetValues(typeof(Src)))
+                        names[s.ToString()] = (int)s;
+
+                    int changed = 0;
+                    foreach (Dst d in Enum.GetValues(typeof(Dst))) {
+                        string key = "Map_" + d.ToString();
+                        string raw = ConfigurationManager.AppSettings[key];
+                        if (String.IsNullOrWhiteSpace(raw))
+                            continue;
+                        raw = raw.Trim();
+
+                        int src;
+                        if (raw.Equals("default", StringComparison.OrdinalIgnoreCase)) {
+                            continue;
+                        } else if (raw.Equals("none", StringComparison.OrdinalIgnoreCase)
+                                || raw.Equals("off", StringComparison.OrdinalIgnoreCase)
+                                || raw.Equals("disabled", StringComparison.OrdinalIgnoreCase)) {
+                            m[(int)d] = Disabled;
+                            changed++;
+                        } else if (names.TryGetValue(raw, out src)) {
+                            m[(int)d] = src;
+                            changed++;
+                        } else if (log != null) {
+                            log(key + ": \"" + raw + "\" is not a known button, using the default.\r\n");
+                        }
+                    }
+
+                    if (changed > 0 && log != null)
+                        log("Custom button mapping active (" + changed + " changed).\r\n");
+                } catch (Exception e) {
+                    if (log != null)
+                        log("Could not read button mapping: " + e.Message + "\r\n");
+                }
+
+                map = m;
+            }
+        }
+
+        // Overwrites the outputs that have a custom mapping. leftView is true for a Pro Controller or when
+        // this object is the left Joy-Con of a pair (it decides where each physical button lives in buttons[]).
+        public static void Apply(ref OutputControllerXbox360InputState o, bool[] buttons, bool leftView) {
+            int[] m = map;
+            if (m == null)
+                return;
+
+            int v;
+            if ((v = m[(int)Dst.A]) != KeepDefault) o.a = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.B]) != KeepDefault) o.b = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.X]) != KeepDefault) o.x = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.Y]) != KeepDefault) o.y = Held(v, buttons, leftView);
+
+            if ((v = m[(int)Dst.Back]) != KeepDefault) o.back = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.Start]) != KeepDefault) o.start = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.Guide]) != KeepDefault) {
+                o.guide = Held(v, buttons, leftView);
+                // Home is already taken by a keyboard/mouse binding in the Reassign window
+                if (v == (int)Src.Home && Config.Value("home") != "0")
+                    o.guide = false;
+            }
+
+            if ((v = m[(int)Dst.LB]) != KeepDefault) o.shoulder_left = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.RB]) != KeepDefault) o.shoulder_right = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.LeftStick]) != KeepDefault) o.thumb_stick_left = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.RightStick]) != KeepDefault) o.thumb_stick_right = Held(v, buttons, leftView);
+
+            if ((v = m[(int)Dst.DpadUp]) != KeepDefault) o.dpad_up = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.DpadDown]) != KeepDefault) o.dpad_down = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.DpadLeft]) != KeepDefault) o.dpad_left = Held(v, buttons, leftView);
+            if ((v = m[(int)Dst.DpadRight]) != KeepDefault) o.dpad_right = Held(v, buttons, leftView);
+
+            if ((v = m[(int)Dst.LT]) != KeepDefault) o.trigger_left = Held(v, buttons, leftView) ? Byte.MaxValue : (byte)0;
+            if ((v = m[(int)Dst.RT]) != KeepDefault) o.trigger_right = Held(v, buttons, leftView) ? Byte.MaxValue : (byte)0;
+        }
+
+        private static bool Held(int v, bool[] buttons, bool leftView) {
+            if (v < 0)
+                return false; // Disabled
+
+            int idx = Index((Src)v, leftView);
+            return idx >= 0 && idx < buttons.Length && buttons[idx];
+        }
+
+        // Where a physical Switch button is stored in Joycon.buttons[].
+        // Pro Controller / left Joy-Con view: face buttons are stored under their own names.
+        // Right Joy-Con view: its own face buttons sit in the d-pad slots and the left Joy-Con's d-pad sits in the face slots.
+        private static int Index(Src s, bool leftView) {
+            switch (s) {
+                case Src.A: return (int)(leftView ? Joycon.Button.A : Joycon.Button.DPAD_RIGHT);
+                case Src.B: return (int)(leftView ? Joycon.Button.B : Joycon.Button.DPAD_DOWN);
+                case Src.X: return (int)(leftView ? Joycon.Button.X : Joycon.Button.DPAD_UP);
+                case Src.Y: return (int)(leftView ? Joycon.Button.Y : Joycon.Button.DPAD_LEFT);
+
+                case Src.Up: return (int)(leftView ? Joycon.Button.DPAD_UP : Joycon.Button.X);
+                case Src.Down: return (int)(leftView ? Joycon.Button.DPAD_DOWN : Joycon.Button.B);
+                case Src.Left: return (int)(leftView ? Joycon.Button.DPAD_LEFT : Joycon.Button.Y);
+                case Src.Right: return (int)(leftView ? Joycon.Button.DPAD_RIGHT : Joycon.Button.A);
+
+                case Src.Minus: return (int)Joycon.Button.MINUS;
+                case Src.Plus: return (int)Joycon.Button.PLUS;
+                case Src.Home: return (int)Joycon.Button.HOME;
+                case Src.Capture: return (int)Joycon.Button.CAPTURE;
+
+                case Src.L: return (int)(leftView ? Joycon.Button.SHOULDER_1 : Joycon.Button.SHOULDER2_1);
+                case Src.R: return (int)(leftView ? Joycon.Button.SHOULDER2_1 : Joycon.Button.SHOULDER_1);
+                case Src.ZL: return (int)(leftView ? Joycon.Button.SHOULDER_2 : Joycon.Button.SHOULDER2_2);
+                case Src.ZR: return (int)(leftView ? Joycon.Button.SHOULDER2_2 : Joycon.Button.SHOULDER_2);
+
+                case Src.LStick: return (int)(leftView ? Joycon.Button.STICK : Joycon.Button.STICK2);
+                case Src.RStick: return (int)(leftView ? Joycon.Button.STICK2 : Joycon.Button.STICK);
+            }
+            return -1;
         }
     }
 }

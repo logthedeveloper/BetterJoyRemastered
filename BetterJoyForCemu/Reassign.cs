@@ -20,6 +20,7 @@ namespace BetterJoyForCemu {
 
         public Reassign() {
             InitializeComponent();
+            this.Icon = Properties.Resources.betterjoyforcemu_icon;
 
             foreach (int i in Enum.GetValues(typeof(Joycon.Button))) {
                 ToolStripMenuItem temp = new ToolStripMenuItem(Enum.GetName(typeof(Joycon.Button), i));
