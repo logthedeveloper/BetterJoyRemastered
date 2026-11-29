@@ -69,6 +69,8 @@ namespace BetterJoyForCemu {
                 childControl.MouseClick += cbBox_Changed;
                 settingsTable.Controls.Add(childControl, 1, i);
             }
+
+            Theme.Apply(this);
         }
 
         private void HideToTray() {
@@ -433,6 +435,90 @@ namespace BetterJoyForCemu {
                 }
             }
             return -1;
+        }
+    }
+
+    // Green Comic Sans look for every window. It is applied at runtime (Theme.Apply(this) at the end of each
+    // window's constructor), so the designer files stay untouched. Change the colours and font name below.
+    public static class Theme {
+        public const string FontName = "Comic Sans MS";
+
+        public static readonly Color Light = Color.FromArgb(214, 242, 206);     // window and panel background
+        public static readonly Color Field = Color.FromArgb(236, 251, 232);     // text boxes and lists
+        public static readonly Color Mid = Color.FromArgb(149, 211, 138);       // buttons
+        public static readonly Color MidHover = Color.FromArgb(120, 196, 108);  // buttons under the mouse
+        public static readonly Color Pressed = Color.FromArgb(96, 176, 88);     // buttons being clicked
+        public static readonly Color Dark = Color.FromArgb(46, 125, 50);        // borders and links
+        public static readonly Color TextColor = Color.FromArgb(13, 51, 18);    // text
+
+        private static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+
+        private static Font FontFor(Font old) {
+            string key = old.SizeInPoints + "|" + (int)old.Style;
+            Font f;
+            if (!fonts.TryGetValue(key, out f)) {
+                f = new Font(FontName, old.SizeInPoints, old.Style, GraphicsUnit.Point);
+                fonts[key] = f;
+            }
+            return f;
+        }
+
+        public static void Apply(Form form) {
+            try {
+                // font first: the window uses font-based auto-scaling, so it resizes itself to fit the new font
+                form.Font = FontFor(form.Font);
+                form.BackColor = Light;
+                form.ForeColor = TextColor;
+                ApplyTo(form.Controls);
+            } catch (Exception) {
+                // only looks are affected; never stop the app from starting
+            }
+        }
+
+        private static void ApplyTo(Control.ControlCollection controls) {
+            foreach (Control c in controls) {
+                c.Font = FontFor(c.Font);
+
+                if (c is Button) {
+                    StyleButton((Button)c);
+                } else if (c is TextBoxBase || c is ListBox || c is ComboBox) {
+                    c.BackColor = Field;
+                    c.ForeColor = TextColor;
+                } else if (c is LinkLabel) {
+                    LinkLabel l = (LinkLabel)c;
+                    l.LinkColor = Dark;
+                    l.ActiveLinkColor = TextColor;
+                    l.VisitedLinkColor = Dark;
+                } else if (c is GroupBox) {
+                    ((GroupBox)c).FlatStyle = FlatStyle.Flat; // flat boxes get a border shaded from the background
+                    c.BackColor = Light;
+                    c.ForeColor = TextColor;
+                } else if (c is Panel) { // also covers TableLayoutPanel
+                    c.BackColor = Light;
+                    c.ForeColor = TextColor;
+                } else {
+                    c.ForeColor = TextColor; // labels, check boxes
+                }
+
+                if (c.HasChildren)
+                    ApplyTo(c.Controls);
+            }
+        }
+
+        private static void StyleButton(Button b) {
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderColor = Dark;
+            b.FlatAppearance.BorderSize = 1;
+
+            // the controller tiles show a picture and change their own colour with the battery level
+            if (b.BackgroundImage != null || b.Image != null)
+                return;
+
+            b.UseVisualStyleBackColor = false;
+            b.BackColor = Mid;
+            b.ForeColor = TextColor;
+            b.FlatAppearance.MouseOverBackColor = MidHover;
+            b.FlatAppearance.MouseDownBackColor = Pressed;
         }
     }
 }

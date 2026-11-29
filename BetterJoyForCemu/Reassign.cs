@@ -39,6 +39,8 @@ namespace BetterJoyForCemu {
                 c.Menu = menu_joy_buttons;
                 c.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             }
+
+            Theme.Apply(this);
         }
 
         private void Menu_joy_buttons_ItemClicked(object sender, ToolStripItemClickedEventArgs e) {

@@ -85,6 +85,8 @@ namespace BetterJoyForCemu {
 
             CopyCustomControllers();
             RefreshControllerList();
+
+            Theme.Apply(this);
         }
 
         public void CopyCustomControllers() {
